@@ -579,11 +579,41 @@ class DTeeGeeApp {
         navToggle.classList.toggle('active');
       });
 
-      // Close mobile menu when clicking overlay
+      // Close mobile menu when clicking overlay or a nav link
       mobileMenuOverlay?.addEventListener('click', () => {
         mobileMenu.classList.remove('open');
         mobileMenuOverlay.classList.remove('show');
         navToggle.classList.remove('active');
+      });
+
+      mobileMenu.querySelectorAll('.nav-link').forEach(link => {
+        link.addEventListener('click', () => {
+          mobileMenu.classList.remove('open');
+          mobileMenuOverlay?.classList.remove('show');
+          navToggle.classList.remove('active');
+        });
+      });
+    }
+
+    // Hero CTA & View All Products buttons
+    const orderNowBtn = Utils.getElementById('order-now-btn');
+    const viewMenuBtn = Utils.getElementById('view-menu-btn');
+    const viewAllBtn = Utils.getElementById('view-all-products');
+
+    [orderNowBtn, viewMenuBtn].forEach(btn => {
+      if (btn) {
+        btn.addEventListener('click', () => {
+          const menuSection = Utils.getElementById('menu');
+          if (menuSection) Utils.scrollToElement(menuSection, 80);
+        });
+      }
+    });
+
+    if (viewAllBtn) {
+      viewAllBtn.addEventListener('click', () => {
+        this.clearAllFilters();
+        const menuSection = Utils.getElementById('menu');
+        if (menuSection) Utils.scrollToElement(menuSection, 80);
       });
     }
 
@@ -704,7 +734,7 @@ class DTeeGeeApp {
       } else {
         suggestionsList.innerHTML = products.map(product => `
           <li class="search-suggestion" data-product-id="${product.id}" data-product-name="${Utils.sanitizeHtml(product.name)}">
-            <img src="${product.image_url || '/images/Logo.jpg'}" alt="${Utils.sanitizeHtml(product.name)}" class="suggestion-image">
+            <img src="${product.image_url || '/images/product-placeholder.svg'}" alt="${Utils.sanitizeHtml(product.name)}" class="suggestion-image" onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
             <div class="suggestion-info">
               <span class="suggestion-name">${Utils.sanitizeHtml(product.name)}</span>
               <span class="suggestion-price">${Utils.formatCurrency(product.price)}</span>
@@ -1190,16 +1220,17 @@ class DTeeGeeApp {
     const form = event.target;
     const formData = new FormData(form);
     const contactData = {
-      name: formData.get('name'),
-      email: formData.get('email'),
-      subject: formData.get('subject'),
-      message: formData.get('message')
+      name: (formData.get('name') || Utils.getElementById('contact-name')?.value || '').trim(),
+      email: (formData.get('email') || Utils.getElementById('contact-email')?.value || '').trim(),
+      phone: (formData.get('phone') || Utils.getElementById('contact-phone')?.value || '').trim(),
+      subject: (formData.get('subject') || Utils.getElementById('contact-subject')?.value || 'General Inquiry').trim(),
+      message: (formData.get('message') || Utils.getElementById('contact-message')?.value || '').trim()
     };
 
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const originalHTML = submitBtn.innerHTML;
     try {
-      const submitBtn = form.querySelector('button[type="submit"]');
-      const originalText = submitBtn.textContent;
-      submitBtn.textContent = 'Sending...';
+      submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
       submitBtn.disabled = true;
 
       await window.API.sendContactForm(contactData);
@@ -1209,8 +1240,7 @@ class DTeeGeeApp {
     } catch (error) {
       this.showToast(error.message || 'Failed to send message', 'error');
     } finally {
-      const submitBtn = form.querySelector('button[type="submit"]');
-      submitBtn.textContent = 'Send Message';
+      submitBtn.innerHTML = originalHTML;
       submitBtn.disabled = false;
     }
   }
@@ -1224,17 +1254,17 @@ class DTeeGeeApp {
     
     const form = event.target;
     const formData = new FormData(form);
-    const email = formData.get('email');
+    const email = (formData.get('email') || form.querySelector('input[type="email"]')?.value || '').trim();
 
     if (!Utils.isValidEmail(email)) {
       this.showToast('Please enter a valid email address', 'error');
       return;
     }
 
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const originalHTML = submitBtn.innerHTML;
     try {
-      const submitBtn = form.querySelector('button[type="submit"]');
-      const originalText = submitBtn.textContent;
-      submitBtn.textContent = 'Subscribing...';
+      submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
       submitBtn.disabled = true;
 
       await window.API.subscribeNewsletter(email);
@@ -1244,8 +1274,7 @@ class DTeeGeeApp {
     } catch (error) {
       this.showToast(error.message || 'Failed to subscribe', 'error');
     } finally {
-      const submitBtn = form.querySelector('button[type="submit"]');
-      submitBtn.textContent = 'Subscribe';
+      submitBtn.innerHTML = originalHTML;
       submitBtn.disabled = false;
     }
   }
@@ -1355,12 +1384,6 @@ class DTeeGeeApp {
       themeToggle.addEventListener('click', () => this.toggleTheme());
     }
 
-    // Product filters
-    const filterButtons = document.querySelectorAll('.filter-btn');
-    filterButtons.forEach(btn => {
-      btn.addEventListener('click', () => this.handleFilterClick(btn));
-    });
-
     // Add to cart buttons
     document.addEventListener('click', (e) => {
       if (e.target.closest('.add-to-cart-btn')) {
@@ -1416,37 +1439,6 @@ class DTeeGeeApp {
         item.classList.toggle('active', !isActive);
       });
     });
-  }
-
-  /**
-   * Handle filter button click
-   * @param {Element} button - Filter button
-   */
-  async handleFilterClick(button) {
-    const category = button.dataset.category;
-    
-    // Update active filter
-    document.querySelectorAll('.filter-btn').forEach(btn => {
-      btn.classList.remove('active');
-    });
-    button.classList.add('active');
-    
-    // Apply filter
-    if (category === 'all') {
-      this.currentFilters = {};
-    } else {
-      this.currentFilters = { category: category };
-    }
-    
-    // Load filtered products
-    try {
-      const response = await window.API.getProducts(this.currentFilters);
-      this.products = response.products || [];
-      this.renderProducts();
-    } catch (error) {
-      console.error('Failed to filter products:', error);
-      this.showToast('Failed to filter products', 'error');
-    }
   }
 
   /**
@@ -1522,7 +1514,7 @@ class DTeeGeeApp {
         <div class="modal-body">
           <div class="quick-view-content">
             <div class="quick-view-image">
-              <img src="${product.image_url || '/images/Logo.jpg'}" alt="${Utils.sanitizeHtml(product.name)}">
+              <img src="${product.image_url || '/images/product-placeholder.svg'}" alt="${Utils.sanitizeHtml(product.name)}" onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
               <div class="quick-view-stock-badge">${this.getStockBadge(product)}</div>
             </div>
             <div class="quick-view-details">
@@ -1716,7 +1708,7 @@ class DTeeGeeApp {
       return `
       <div class="related-product-card ${!canBuy ? 'out-of-stock-card' : ''}" data-product-id="${product.id}">
         <div class="related-product-badge">${this.getStockBadge(product)}</div>
-        <img src="${product.image_url || '/images/Logo.jpg'}" alt="${Utils.sanitizeHtml(product.name)}">
+        <img src="${product.image_url || '/images/product-placeholder.svg'}" alt="${Utils.sanitizeHtml(product.name)}" onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
         <div class="related-product-info">
           <h4>${Utils.sanitizeHtml(product.name)}</h4>
           <span class="price">${Utils.formatCurrency(product.price)}</span>
@@ -1737,9 +1729,10 @@ class DTeeGeeApp {
 
     categoriesContainer.innerHTML = this.categories.map(category => `
       <div class="category-card animate-on-scroll" data-category="${category.name}">
-        <img src="${category.image_url || '/images/Logo.jpg'}" 
+        <img src="${category.image_url || '/images/product-placeholder.svg'}"
              alt="${category.name}" 
-             class="category-image">
+             class="category-image"
+             onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
         <div class="category-content">
           <h3 class="category-name">${category.name}</h3>
           <p class="category-description">${category.description || ''}</p>
@@ -1861,9 +1854,10 @@ class DTeeGeeApp {
         <button class="wishlist-btn product-wishlist-btn" data-product-id="${product.id}" data-wishlist-product="${product.id}" title="Add to Wishlist">
           <i class="far fa-heart"></i>
         </button>
-        <img src="${product.image_url || '/images/Logo.jpg'}"
+        <img src="${product.image_url || '/images/product-placeholder.svg'}"
              alt="${Utils.sanitizeHtml(product.name)}"
-             class="product-image">
+             class="product-image"
+             onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
         <div class="product-content">
           <h3 class="product-name">${Utils.sanitizeHtml(product.name)}</h3>
           <div class="product-rating">
@@ -1918,9 +1912,10 @@ class DTeeGeeApp {
         <button class="wishlist-btn product-wishlist-btn" data-product-id="${product.id}" data-wishlist-product="${product.id}" title="Add to Wishlist">
           <i class="far fa-heart"></i>
         </button>
-        <img src="${product.image_url || '/images/Logo.jpg'}"
+        <img src="${product.image_url || '/images/product-placeholder.svg'}"
              alt="${Utils.sanitizeHtml(product.name)}"
-             class="product-image">
+             class="product-image"
+             onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
         <div class="product-content">
           <h3 class="product-name">${Utils.sanitizeHtml(product.name)}</h3>
           <div class="product-rating">
@@ -2159,9 +2154,10 @@ class DTeeGeeApp {
         <div class="order-body">
           <div class="order-items-preview">
             ${displayItems.map(item => `
-              <img src="${item.product?.image_url || '/images/Logo.jpg'}"
-                   alt="${Utils.sanitizeHtml(item.product?.name || 'Product')}"
-                   class="order-item-thumb">
+              <img src="${item.product?.image_url || '/images/product-placeholder.svg'}"
+                   alt="${Utils.sanitizeHtml(item.product?.name || item.product_name || 'Product')}"
+                   class="order-item-thumb"
+                   onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
             `).join('')}
             ${moreCount > 0 ? `<div class="order-items-more">+${moreCount}</div>` : ''}
           </div>
@@ -2327,11 +2323,12 @@ class DTeeGeeApp {
           <h4><i class="fas fa-shopping-bag"></i> Order Items</h4>
           ${items.map(item => `
             <div class="order-item-row">
-              <img src="${item.product?.image_url || '/images/Logo.jpg'}"
-                   alt="${Utils.sanitizeHtml(item.product?.name || 'Product')}"
-                   class="order-item-image">
+              <img src="${item.product?.image_url || '/images/product-placeholder.svg'}"
+                   alt="${Utils.sanitizeHtml(item.product?.name || item.product_name || 'Product')}"
+                   class="order-item-image"
+                   onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
               <div class="order-item-details">
-                <span class="order-item-name">${Utils.sanitizeHtml(item.product?.name || 'Product')}</span>
+                <span class="order-item-name">${Utils.sanitizeHtml(item.product?.name || item.product_name || 'Product')}</span>
                 <span class="order-item-qty">Qty: ${item.quantity} x ${Utils.formatCurrency(item.unit_price)}</span>
               </div>
               <span class="order-item-price">${Utils.formatCurrency(item.total_price)}</span>
@@ -2342,21 +2339,15 @@ class DTeeGeeApp {
         <div class="order-totals">
           <div class="order-totals-row">
             <span>Subtotal</span>
-            <span>${Utils.formatCurrency(order.total_amount)}</span>
+            <span>${Utils.formatCurrency(order.subtotal ?? order.total_amount)}</span>
           </div>
           <div class="order-totals-row">
             <span>Delivery Fee</span>
-            <span>Free</span>
+            <span>${(order.delivery_fee && order.delivery_fee > 0) ? Utils.formatCurrency(order.delivery_fee) : 'Free'}</span>
           </div>
-          ${order.discount_amount ? `
-          <div class="order-totals-row">
-            <span>Discount</span>
-            <span style="color: var(--soft-mint);">-${Utils.formatCurrency(order.discount_amount)}</span>
-          </div>
-          ` : ''}
           <div class="order-totals-row total">
             <span>Total</span>
-            <span class="amount">${Utils.formatCurrency(order.total_amount - (order.discount_amount || 0))}</span>
+            <span class="amount">${Utils.formatCurrency(order.total_amount)}</span>
           </div>
         </div>
 

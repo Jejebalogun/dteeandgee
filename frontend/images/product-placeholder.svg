@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff9e9"/>
+      <stop offset="1" stop-color="#f2e4bd"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f5bf46"/>
+      <stop offset="1" stop-color="#e9743f"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="480" rx="28" fill="url(#background)"/>
+  <circle cx="320" cy="235" r="152" fill="#fffdf7" opacity=".8"/>
+  <path d="M253 149h131l-16 185a20 20 0 0 1-20 18h-59a20 20 0 0 1-20-18z" fill="#fff" stroke="#b37c28" stroke-width="9"/>
+  <path d="M262 226h113l-10 108a14 14 0 0 1-14 13h-59a14 14 0 0 1-14-13z" fill="url(#glass)"/>
+  <path d="m337 149 29-78" fill="none" stroke="#65945a" stroke-linecap="round" stroke-width="13"/>
+  <path d="M355 106c-25-37-64-37-73-34 7 28 36 51 73 34zm10-17c11-37 44-48 54-47-1 29-22 55-54 47z" fill="#7fa66b"/>
+  <path d="M194 366c76 37 176 37 252 0" fill="none" stroke="#d7bd85" stroke-linecap="round" stroke-width="8" opacity=".7"/>
+  <text x="320" y="414" fill="#745522" font-family="Arial,sans-serif" font-size="21" font-weight="600" letter-spacing="3" text-anchor="middle">FRESHLY MADE</text>
+</svg>

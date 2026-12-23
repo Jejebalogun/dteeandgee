@@ -1,5 +1,6 @@
 from flask import Blueprint, jsonify, request
-from src.models.user import Product, Category, db
+from src.models.user import Product, Category, OrderItem, db
+from src.utils.security import admin_required
 from sqlalchemy import func, or_
 
 product_bp = Blueprint('product', __name__)
@@ -9,6 +10,7 @@ def get_products():
     """Get all products with optional filtering and sorting"""
     # Filter parameters
     category_id = request.args.get('category_id', type=int)
+    category_name = request.args.get('category', '').strip()
     search = request.args.get('search', '').strip()
     min_price = request.args.get('min_price', type=float)
     max_price = request.args.get('max_price', type=float)
@@ -18,14 +20,16 @@ def get_products():
     sort_by = request.args.get('sort_by', 'newest')  # newest, price_low, price_high, rating, name
 
     # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 12, type=int)
+    page = max(1, request.args.get('page', 1, type=int))
+    per_page = max(1, min(request.args.get('per_page', 12, type=int), 100))
 
     query = Product.query.filter(Product.is_available == True)
 
     # Category filter
     if category_id:
         query = query.filter(Product.category_id == category_id)
+    elif category_name:
+        query = query.filter(Product.category.has(Category.name == category_name))
 
     # Search filter (case-insensitive, searches name and description)
     if search:
@@ -91,9 +95,12 @@ def get_product(product_id):
     return jsonify(product.to_dict())
 
 @product_bp.route('/products', methods=['POST'])
+@admin_required
 def create_product():
     """Create a new product"""
-    data = request.json
+    data = request.get_json(silent=True) or {}
+    if not data.get('name') or data.get('price') is None or not data.get('category_id'):
+        return jsonify({'error': 'name, price, and category_id are required'}), 400
     
     product = Product(
         name=data['name'],
@@ -110,10 +117,11 @@ def create_product():
     return jsonify(product.to_dict()), 201
 
 @product_bp.route('/products/<int:product_id>', methods=['PUT'])
+@admin_required
 def update_product(product_id):
     """Update a product"""
     product = Product.query.get_or_404(product_id)
-    data = request.json
+    data = request.get_json(silent=True) or {}
     
     product.name = data.get('name', product.name)
     product.description = data.get('description', product.description)
@@ -128,9 +136,16 @@ def update_product(product_id):
     return jsonify(product.to_dict())
 
 @product_bp.route('/products/<int:product_id>', methods=['DELETE'])
+@admin_required
 def delete_product(product_id):
-    """Delete a product"""
+    """Delete a product (soft-delete if referenced by past orders)"""
     product = Product.query.get_or_404(product_id)
+    has_orders = OrderItem.query.filter_by(product_id=product_id).first() is not None
+    if has_orders:
+        product.is_available = False
+        db.session.commit()
+        return jsonify({'message': 'Product archived (referenced by existing orders)'}), 200
+
     db.session.delete(product)
     db.session.commit()
     
@@ -151,9 +166,12 @@ def get_category(category_id):
     return jsonify(category.to_dict())
 
 @product_bp.route('/categories', methods=['POST'])
+@admin_required
 def create_category():
     """Create a new category"""
-    data = request.json
+    data = request.get_json(silent=True) or {}
+    if not data.get('name'):
+        return jsonify({'error': 'Category name is required'}), 400
     
     category = Category(
         name=data['name'],
@@ -167,10 +185,11 @@ def create_category():
     return jsonify(category.to_dict()), 201
 
 @product_bp.route('/categories/<int:category_id>', methods=['PUT'])
+@admin_required
 def update_category(category_id):
     """Update a category"""
     category = Category.query.get_or_404(category_id)
-    data = request.json
+    data = request.get_json(silent=True) or {}
     
     category.name = data.get('name', category.name)
     category.description = data.get('description', category.description)
@@ -182,9 +201,12 @@ def update_category(category_id):
     return jsonify(category.to_dict())
 
 @product_bp.route('/categories/<int:category_id>', methods=['DELETE'])
+@admin_required
 def delete_category(category_id):
     """Delete a category"""
     category = Category.query.get_or_404(category_id)
+    if Product.query.filter_by(category_id=category_id).first():
+        return jsonify({'error': 'Cannot delete category with existing products'}), 400
     db.session.delete(category)
     db.session.commit()
     

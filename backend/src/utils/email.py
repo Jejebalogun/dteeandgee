@@ -7,6 +7,7 @@ import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from datetime import datetime
+from types import SimpleNamespace
 
 # Email configuration from environment variables
 SMTP_SERVER = os.environ.get('SMTP_SERVER', 'smtp.gmail.com')
@@ -68,21 +69,50 @@ def format_currency(amount):
     return f"₦{amount:,.2f}"
 
 
+def snapshot_order_for_email(order):
+    """Create a thread-safe plain-object snapshot of an Order before background emailing."""
+    items_snapshot = []
+    for item in (getattr(order, 'order_items', None) or []):
+        product_name = item.product.name if getattr(item, 'product', None) else "Product"
+        items_snapshot.append(SimpleNamespace(
+            product=SimpleNamespace(name=product_name),
+            quantity=item.quantity,
+            unit_price=float(item.unit_price),
+            total_price=float(item.total_price),
+        ))
+    return SimpleNamespace(
+        order_number=order.order_number,
+        created_at=order.created_at or datetime.utcnow(),
+        payment_method=order.payment_method or 'cash_on_delivery',
+        payment_status=order.payment_status or 'pending',
+        total_amount=float(order.total_amount),
+        delivery_address=order.delivery_address,
+        phone_number=order.phone_number,
+        notes=order.notes,
+        guest_name=order.guest_name,
+        status=order.status,
+        order_items=items_snapshot,
+    )
+
+
 def send_order_confirmation(order, user_email, user_name=None):
     """
     Send order confirmation email
 
     Args:
-        order: Order object with items
+        order: Order object (or snapshot) with order_items
         user_email: Customer email address
         user_name: Customer name (optional)
     """
     customer_name = user_name or order.guest_name or "Valued Customer"
+    order_created_at = order.created_at or datetime.utcnow()
+    payment_status = (order.payment_status or 'pending')
 
     # Build items HTML
     items_html = ""
-    for item in order.items:
-        product_name = item.product.name if item.product else "Product"
+    order_items = getattr(order, 'order_items', None) or getattr(order, 'items', [])
+    for item in order_items:
+        product_name = item.product.name if getattr(item, 'product', None) else "Product"
         items_html += f"""
         <tr>
             <td style="padding: 12px; border-bottom: 1px solid #eee;">{product_name}</td>
@@ -106,7 +136,7 @@ def send_order_confirmation(order, user_email, user_name=None):
         'pending': '#f59e0b',
         'failed': '#ef4444'
     }
-    payment_color = payment_status_colors.get(order.payment_status, '#6b7280')
+    payment_color = payment_status_colors.get(payment_status, '#6b7280')
 
     html_content = f"""
     <!DOCTYPE html>
@@ -138,14 +168,14 @@ def send_order_confirmation(order, user_email, user_name=None):
                         <strong>Order Number:</strong> #{order.order_number}
                     </p>
                     <p style="margin: 5px 0; color: #666;">
-                        <strong>Date:</strong> {order.created_at.strftime('%B %d, %Y at %I:%M %p')}
+                        <strong>Date:</strong> {order_created_at.strftime('%B %d, %Y at %I:%M %p')}
                     </p>
                     <p style="margin: 5px 0; color: #666;">
                         <strong>Payment Method:</strong> {payment_display}
                     </p>
                     <p style="margin: 5px 0; color: #666;">
                         <strong>Payment Status:</strong>
-                        <span style="color: {payment_color}; font-weight: bold;">{order.payment_status.upper()}</span>
+                        <span style="color: {payment_color}; font-weight: bold;">{payment_status.upper()}</span>
                     </p>
                 </div>
 
@@ -229,9 +259,9 @@ def send_order_confirmation(order, user_email, user_name=None):
     Thank you for your order!
 
     Order Number: #{order.order_number}
-    Date: {order.created_at.strftime('%B %d, %Y at %I:%M %p')}
+    Date: {order_created_at.strftime('%B %d, %Y at %I:%M %p')}
     Payment Method: {payment_display}
-    Payment Status: {order.payment_status.upper()}
+    Payment Status: {payment_status.upper()}
 
     Delivery Address: {order.delivery_address}
     Phone: {order.phone_number}

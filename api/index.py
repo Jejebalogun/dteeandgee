@@ -1,6 +1,5 @@
 import os
 import sys
-import json
 
 # ── Path setup for Vercel ──
 _this_dir = os.path.dirname(os.path.abspath(__file__))
@@ -20,12 +19,12 @@ try:
 except ImportError:
     pass
 
-# ── Import the Flask app with error handling ──
-# If the main app fails to import (e.g. missing dependency, DB timeout),
-# return a diagnostic JSON error instead of crashing silently.
+# ── Import the Flask app ──
 try:
-    from backend.src.main import app
-    application = app
+    try:
+        from backend.src.main import app
+    except ImportError:
+        from src.main import app
 except Exception as _import_err:
     from flask import Flask, jsonify
     app = Flask(__name__)
@@ -41,4 +40,6 @@ except Exception as _import_err:
             'database_url_set': bool(os.getenv('DATABASE_URL')),
         }), 500
 
-    application = app
+# Top-level exports for Vercel serverless functions
+application = app
+handler = app

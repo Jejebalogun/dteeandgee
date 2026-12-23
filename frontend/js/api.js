@@ -112,6 +112,10 @@ class API {
         data = await response.json();
       } else {
         data = await response.text();
+        // If an API endpoint returned HTML instead of JSON, treat as error
+        if (typeof data === 'string' && data.trim().startsWith('<')) {
+          throw new Error('API server returned HTML instead of JSON. Please check backend status.');
+        }
       }
 
       // Handle rate limiting

@@ -2,10 +2,10 @@
 Contact and Support routes for D'Tee & Gee Kitchen
 Handles contact form submissions, feedback, and support inquiries
 """
-from flask import Blueprint, jsonify, request, render_template_string
-from src.models.user import db, Product, Category
+from flask import Blueprint, jsonify, request
+from src.models.user import db, Product, Category, NewsletterSubscriber
 from datetime import datetime
-from src.utils.security import sanitize_input
+from src.utils.security import sanitize_input, admin_required
 import re
 import os
 
@@ -55,17 +55,17 @@ def submit_contact_form():
     Optional fields: phone
     """
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         
         # Validate required fields
         if not data:
             return jsonify({'error': 'No data provided'}), 400
         
-        name = data.get('name', '').strip()
-        email = data.get('email', '').strip()
-        phone = data.get('phone', '').strip()
-        subject = data.get('subject', '').strip()
-        message = data.get('message', '').strip()
+        name = (data.get('name') or '').strip()
+        email = (data.get('email') or '').strip()
+        phone = (data.get('phone') or '').strip()
+        subject = (data.get('subject') or 'General Inquiry').strip() or 'General Inquiry'
+        message = (data.get('message') or '').strip()
         
         # Validation
         if not name or len(name) < 2:
@@ -112,6 +112,7 @@ def submit_contact_form():
 
 
 @support_bp.route('/contact/list', methods=['GET'])
+@admin_required
 def get_contact_messages():
     """
     Get all contact messages (admin only)
@@ -148,6 +149,7 @@ def get_contact_messages():
 
 
 @support_bp.route('/contact/<int:contact_id>', methods=['GET'])
+@admin_required
 def get_contact_message(contact_id):
     """Get a specific contact message"""
     try:
@@ -171,6 +173,7 @@ def get_contact_message(contact_id):
 
 
 @support_bp.route('/contact/<int:contact_id>/status', methods=['PUT'])
+@admin_required
 def update_contact_status(contact_id):
     """Update contact message status (admin only)"""
     try:
@@ -202,6 +205,7 @@ def update_contact_status(contact_id):
 
 
 @support_bp.route('/contact/<int:contact_id>', methods=['DELETE'])
+@admin_required
 def delete_contact_message(contact_id):
     """Delete a contact message (admin only)"""
     try:
@@ -227,16 +231,27 @@ def delete_contact_message(contact_id):
 def subscribe_newsletter():
     """Subscribe to newsletter"""
     try:
-        data = request.get_json()
-        email = data.get('email', '').strip()
+        data = request.get_json(silent=True) or {}
+        email = (data.get('email') or '').strip().lower()
         
         if not email or not is_valid_email(email):
             return jsonify({'error': 'Invalid email address'}), 400
         
-        email = sanitize_input(email)
-        
-        # In production, save to newsletter database and send confirmation email
-        # For now, just return success
+        email = sanitize_input(email, max_length=120)
+
+        existing = NewsletterSubscriber.query.filter_by(email=email).first()
+        if existing:
+            if not existing.is_active:
+                existing.is_active = True
+                db.session.commit()
+            return jsonify({
+                'success': True,
+                'message': 'You are already subscribed to our newsletter!'
+            }), 200
+
+        subscriber = NewsletterSubscriber(email=email)
+        db.session.add(subscriber)
+        db.session.commit()
         
         return jsonify({
             'success': True,
@@ -244,6 +259,7 @@ def subscribe_newsletter():
         }), 201
     
     except Exception as e:
+        db.session.rollback()
         return jsonify({'error': f'Error subscribing: {str(e)}'}), 500
 
 

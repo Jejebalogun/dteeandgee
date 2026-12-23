@@ -209,9 +209,10 @@ class AuthManager {
       errors.push('Please enter a valid email address');
     }
 
-    // Password validation
-    if (!userData.password || userData.password.length < 6) {
-      errors.push('Password must be at least 6 characters long');
+    // Password validation (must match backend strength rules)
+    const passwordError = this.getPasswordValidationError(userData.password);
+    if (passwordError) {
+      errors.push(passwordError);
     }
 
     // Confirm password validation
@@ -230,6 +231,30 @@ class AuthManager {
   }
 
   /**
+   * Validate password against backend strength rules
+   * @param {string} password
+   * @returns {string|null} Error message or null if valid
+   */
+  getPasswordValidationError(password) {
+    if (!password || password.length < 8) {
+      return 'Password must be at least 8 characters long';
+    }
+    if (!/[A-Z]/.test(password)) {
+      return 'Password must contain at least one uppercase letter';
+    }
+    if (!/[a-z]/.test(password)) {
+      return 'Password must contain at least one lowercase letter';
+    }
+    if (!/\d/.test(password)) {
+      return 'Password must contain at least one digit';
+    }
+    if (!/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
+      return 'Password must contain at least one special character (!@#$%^&*(),.?":{}|<>)';
+    }
+    return null;
+  }
+
+  /**
    * Update UI based on authentication state
    */
   updateUI() {
@@ -245,7 +270,7 @@ class AuthManager {
       
       // Show cart button
       if (cartToggle) {
-        cartToggle.style.display = 'block';
+        cartToggle.style.display = '';
       }
       
       // Update any user-specific content
@@ -257,9 +282,9 @@ class AuthManager {
         authToggle.title = 'Sign In / Register';
       }
       
-      // Hide cart button for non-authenticated users
+      // Keep cart button visible for guest checkout
       if (cartToggle) {
-        cartToggle.style.display = 'none';
+        cartToggle.style.display = '';
       }
     }
   }
@@ -883,8 +908,9 @@ class AuthManager {
     const confirmPassword = Utils.getElementById('profile-confirm-password')?.value;
 
     // Validate passwords
-    if (!newPassword || newPassword.length < 6) {
-      this.showToast('Password must be at least 6 characters long', 'error');
+    const passwordError = this.getPasswordValidationError(newPassword);
+    if (passwordError) {
+      this.showToast(passwordError, 'error');
       return;
     }
 
@@ -980,8 +1006,9 @@ if (typeof window !== 'undefined') {
     const newPassword = Utils.getElementById('reset-new-password')?.value;
     const confirmPassword = Utils.getElementById('reset-confirm-password')?.value;
 
-    if (!newPassword || newPassword.length < 6) {
-      this.showToast('Password must be at least 6 characters', 'error');
+    const passwordError = this.getPasswordValidationError(newPassword);
+    if (passwordError) {
+      this.showToast(passwordError, 'error');
       return;
     }
     if (newPassword !== confirmPassword) {

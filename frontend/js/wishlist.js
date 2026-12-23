@@ -289,7 +289,7 @@ class WishlistManager {
           const safeName = window.Utils ? Utils.sanitizeHtml(item.product?.name || 'Product') : (item.product?.name || 'Product');
           return `
           <div class="wishlist-item" data-product-id="${item.product_id}">
-            <img src="${item.product?.image_url || '/images/placeholder.jpg'}" alt="${safeName}">
+            <img src="${item.product?.image_url || '/images/product-placeholder.svg'}" alt="${safeName}" onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
             <div class="wishlist-item-details">
               <h4>${safeName}</h4>
               <span class="price">${window.Utils ? Utils.formatCurrency(item.product?.price || 0) : item.product?.price}</span>

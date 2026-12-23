@@ -32,9 +32,15 @@ def add_to_cart():
     if not user_id:
         return jsonify({'error': 'Authentication required'}), 401
     
-    data = request.json
+    data = request.get_json(silent=True) or {}
     product_id = data.get('product_id')
-    quantity = data.get('quantity', 1)
+    try:
+        quantity = int(data.get('quantity', 1))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Quantity must be a positive integer'}), 400
+
+    if quantity < 1:
+        return jsonify({'error': 'Quantity must be at least 1'}), 400
     
     if not product_id:
         return jsonify({'error': 'Product ID is required'}), 400
@@ -43,6 +49,9 @@ def add_to_cart():
     product = Product.query.get(product_id)
     if not product or not product.is_available:
         return jsonify({'error': 'Product not found or unavailable'}), 404
+
+    if product.stock_quantity is not None and product.stock_quantity <= 0:
+        return jsonify({'error': 'Product is out of stock'}), 400
     
     # Check if item already exists in cart
     existing_item = CartItem.query.filter_by(
@@ -51,10 +60,15 @@ def add_to_cart():
     ).first()
     
     if existing_item:
-        existing_item.quantity += quantity
+        new_qty = existing_item.quantity + quantity
+        if product.stock_quantity is not None and new_qty > product.stock_quantity:
+            return jsonify({'error': f'Only {product.stock_quantity} available in stock'}), 400
+        existing_item.quantity = new_qty
         db.session.commit()
         return jsonify(existing_item.to_dict())
     else:
+        if product.stock_quantity is not None and quantity > product.stock_quantity:
+            return jsonify({'error': f'Only {product.stock_quantity} available in stock'}), 400
         cart_item = CartItem(
             user_id=user_id,
             product_id=product_id,
@@ -76,12 +90,17 @@ def update_cart_item(item_id):
         user_id=user_id
     ).first_or_404()
     
-    data = request.json
-    quantity = data.get('quantity', 1)
+    data = request.get_json(silent=True) or {}
+    try:
+        quantity = int(data.get('quantity', 1))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Quantity must be an integer'}), 400
     
     if quantity <= 0:
         db.session.delete(cart_item)
     else:
+        if cart_item.product and cart_item.product.stock_quantity is not None and quantity > cart_item.product.stock_quantity:
+            return jsonify({'error': f'Only {cart_item.product.stock_quantity} available in stock'}), 400
         cart_item.quantity = quantity
     
     db.session.commit()

@@ -174,7 +174,9 @@ class CustomerDashboard {
       const activeOrders = allOrders.filter(o =>
         ['pending', 'confirmed', 'preparing', 'ready'].includes(o.status.toLowerCase())
       ).length;
-      const totalSpent = allOrders.reduce((sum, o) => sum + (o.total_amount || 0), 0);
+      const totalSpent = allOrders
+        .filter(o => (o.status || '').toLowerCase() !== 'cancelled')
+        .reduce((sum, o) => sum + (o.total_amount || 0), 0);
 
       document.getElementById('stat-total-orders').textContent = totalOrders;
       document.getElementById('stat-active-orders').textContent = activeOrders;
@@ -283,7 +285,7 @@ class CustomerDashboard {
         </div>
         <div class="card-mid">
           <div class="card-items-preview">
-            ${displayItems.map(i => `<img src="${i.product?.image_url || '/images/placeholder.jpg'}" alt="${Utils.sanitizeHtml(i.product?.name || 'Item')}">`).join('')}
+            ${displayItems.map(i => `<img src="${i.product?.image_url || '/images/product-placeholder.svg'}" alt="${Utils.sanitizeHtml(i.product?.name || i.product_name || 'Item')}" onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">`).join('')}
             ${moreItemsImageCount > 0 ? `<div class="more-items">+${moreItemsImageCount}</div>` : ''}
           </div>
           <div class="card-price-info">
@@ -409,9 +411,9 @@ class CustomerDashboard {
         <h3><i class="fas fa-shopping-bag"></i> Order Items</h3>
         ${items.map(item => `
           <div class="detail-item-row">
-            <img src="${item.product?.image_url || '/images/placeholder.jpg'}" alt="${Utils.sanitizeHtml(item.product?.name || 'Item')}">
+            <img src="${item.product?.image_url || '/images/product-placeholder.svg'}" alt="${Utils.sanitizeHtml(item.product?.name || item.product_name || 'Item')}" onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
             <div class="detail-item-info">
-              <span class="name">${Utils.sanitizeHtml(item.product?.name || 'Product')}</span>
+              <span class="name">${Utils.sanitizeHtml(item.product?.name || item.product_name || 'Product')}</span>
               <span class="qty">Qty: ${item.quantity} × ${Utils.formatCurrency(item.unit_price)}</span>
             </div>
             <span class="item-total">${Utils.formatCurrency(item.total_price)}</span>
@@ -420,10 +422,9 @@ class CustomerDashboard {
       </div>
 
       <div class="detail-totals">
-        <div class="row"><span>Subtotal</span><span>${Utils.formatCurrency(order.total_amount)}</span></div>
-        <div class="row"><span>Delivery Fee</span><span>Free</span></div>
-        ${order.discount_amount ? `<div class="row"><span>Discount</span><span style="color:#22c55e">-${Utils.formatCurrency(order.discount_amount)}</span></div>` : ''}
-        <div class="row grand"><span>Total</span><span class="val">${Utils.formatCurrency(order.total_amount - (order.discount_amount || 0))}</span></div>
+        <div class="row"><span>Subtotal</span><span>${Utils.formatCurrency(order.subtotal ?? order.total_amount)}</span></div>
+        <div class="row"><span>Delivery Fee</span><span>${(order.delivery_fee && order.delivery_fee > 0) ? Utils.formatCurrency(order.delivery_fee) : 'Free'}</span></div>
+        <div class="row grand"><span>Total</span><span class="val">${Utils.formatCurrency(order.total_amount)}</span></div>
       </div>
 
       <div class="detail-delivery">
@@ -535,8 +536,11 @@ class CustomerDashboard {
     const newPwd = document.getElementById('dash-new-password').value;
     const confirmPwd = document.getElementById('dash-confirm-password').value;
 
-    if (!newPwd || newPwd.length < 6) {
-      this.showToast('Password must be at least 6 characters', 'error');
+    const pwdError = window.Auth?.getPasswordValidationError
+      ? window.Auth.getPasswordValidationError(newPwd)
+      : (!newPwd || newPwd.length < 8 ? 'Password must be at least 8 characters' : null);
+    if (pwdError) {
+      this.showToast(pwdError, 'error');
       return;
     }
     if (newPwd !== confirmPwd) {
@@ -589,7 +593,7 @@ class CustomerDashboard {
           const product = item.product || item;
           return `
             <div class="wishlist-card">
-              <img src="${product.image_url || '/images/placeholder.jpg'}" alt="${Utils.sanitizeHtml(product.name)}">
+              <img src="${product.image_url || '/images/product-placeholder.svg'}" alt="${Utils.sanitizeHtml(product.name)}" onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
               <div class="wishlist-card-body">
                 <h3>${Utils.sanitizeHtml(product.name)}</h3>
                 <div class="price">${Utils.formatCurrency(product.price)}</div>

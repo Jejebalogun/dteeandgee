@@ -311,16 +311,14 @@ def save_uploaded_file(file, upload_folder, allowed_extensions=None, max_size=No
     # Generate secure filename
     secure_name = generate_secure_filename(file.filename)
 
-    # Ensure upload folder exists
-    os.makedirs(upload_folder, exist_ok=True)
-
-    # Build full path and ensure it's within upload folder (prevent path traversal)
-    full_path = os.path.abspath(os.path.join(upload_folder, secure_name))
-    if not full_path.startswith(os.path.abspath(upload_folder)):
-        return False, {'error': 'Invalid file path'}
-
-    # Save the file
+    # Ensure upload folder exists and save the file
     try:
+        os.makedirs(upload_folder, exist_ok=True)
+        # Build full path and ensure it's within upload folder (prevent path traversal)
+        full_path = os.path.abspath(os.path.join(upload_folder, secure_name))
+        if not full_path.startswith(os.path.abspath(upload_folder)):
+            return False, {'error': 'Invalid file path'}
+
         file.save(full_path)
         return True, {
             'filename': secure_name,

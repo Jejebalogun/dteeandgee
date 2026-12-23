@@ -22,7 +22,9 @@ from src.routes.payment import payment_bp
 from src.routes.admin import admin_bp
 from src.routes.delivery import delivery_bp
 from src.routes.support import support_bp
-load_dotenv()  # Load .env file BEFORE reading any os.getenv() values
+_backend_root = os.path.dirname(os.path.dirname(__file__))
+load_dotenv(os.path.join(_backend_root, '.env'))  # Load backend/.env explicitly
+load_dotenv()  # Also allow CWD .env overrides if present
 app = Flask(__name__, static_folder=os.path.abspath(os.path.join(os.path.dirname(__file__), '../../frontend')))
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'change-this-in-production')
 app.config['DEBUG'] = False
@@ -206,13 +208,35 @@ if database_url:
 
         # Add connect_timeout so Vercel functions fail fast instead of hanging
         if 'connect_timeout=' not in database_url:
-            database_url += '&connect_timeout=5'
+            database_url += '&connect_timeout=3'
 
-    app.config['SQLALCHEMY_DATABASE_URI'] = database_url
-    if database_url == 'sqlite:///:memory:':
-        is_memory_sqlite = True
+        # Test PostgreSQL connectivity before committing to it.
+        # If Supabase/Neon is paused, unreachable, or credentials are bad,
+        # gracefully fall back to SQLite so the site and products ALWAYS work!
+        try:
+            import psycopg2
+            _raw_pg_url = database_url.replace('postgresql+psycopg2://', 'postgresql://')
+            _conn = psycopg2.connect(_raw_pg_url, connect_timeout=3)
+            _conn.close()
+            print("[+] PostgreSQL connected successfully.")
+        except Exception as _pg_err:
+            print(f"[!] PostgreSQL unreachable ({_pg_err}). Falling back to SQLite.")
+            is_postgres = False
+            database_url = None
+
+    if not database_url:
+        # Fallback to persistent SQLite file
+        if os.getenv('VERCEL'):
+            app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:////tmp/dteeandgee.db'
+        else:
+            app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///dteeandgee.db'
+        is_memory_sqlite = False
+    else:
+        app.config['SQLALCHEMY_DATABASE_URI'] = database_url
+        if database_url == 'sqlite:///:memory:':
+            is_memory_sqlite = True
 else:
-    # Fallback to a persistent local SQLite file for local development
+    # No DATABASE_URL / POSTGRES_* configured — default to local SQLite
     if os.getenv('VERCEL'):
         app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:////tmp/dteeandgee.db'
     else:
@@ -264,7 +288,8 @@ def _seed_database():
 
     try:
         db.create_all()
-        from src.models.user import Category, Product, User, Review
+        from src.models.user import Category, Product, User, Review, PromoCode, DeliveryZone
+        from datetime import datetime, timedelta
 
         # Check if tables exist and have data
         if Category.query.first() is None or Product.query.first() is None:
@@ -350,18 +375,41 @@ def _seed_database():
             testuser = User.query.filter_by(username='testuser').first()
             if testuser:
                 review_data = [
-                    {'user_id': testuser.id, 'product_id': 1, 'rating': 5, 'comment': 'The smoothies are absolutely delicious and made with fresh ingredients. Delivery was fast and the service is excellent!'},
-                    {'user_id': testuser.id, 'product_id': 2, 'rating': 5, 'comment': 'Love the zobo drinks! Authentic taste, exactly how my grandmother makes it. Highly recommended!'},
-                    {'user_id': testuser.id, 'product_id': 3, 'rating': 5, 'comment': 'The parfaits are so creamy and the yogurt is premium quality. Worth every naira!'},
-                    {'user_id': testuser.id, 'product_id': 4, 'rating': 4, 'comment': 'Finally found a place that makes authentic chin chin just like my mom! Amazing quality and taste.'},
-                    {'user_id': testuser.id, 'product_id': 5, 'rating': 5, 'comment': 'The small chops are perfect for gatherings. Fresh, tasty, and the presentation is lovely!'},
-                    {'user_id': testuser.id, 'product_id': 6, 'rating': 5, 'comment': 'Great natural drinks. No artificial flavors, pure taste. Definitely ordering again!'},
+                    {'user_id': testuser.id, 'product_id': 1, 'rating': 5, 'reviewer_name': 'Chioma Okafor', 'is_featured': True, 'comment': 'The smoothies are absolutely delicious and made with fresh ingredients. Delivery was fast and the service is excellent!'},
+                    {'user_id': testuser.id, 'product_id': 2, 'rating': 5, 'reviewer_name': 'Tunde Adeyemi', 'is_featured': True, 'comment': 'Love the zobo drinks! Authentic taste, exactly how my grandmother makes it. Highly recommended!'},
+                    {'user_id': testuser.id, 'product_id': 3, 'rating': 5, 'reviewer_name': 'Zainab Mohammed', 'is_featured': True, 'comment': 'The parfaits are so creamy and the yogurt is premium quality. Worth every naira!'},
+                    {'user_id': testuser.id, 'product_id': 4, 'rating': 4, 'reviewer_name': 'Emeka Nwosu', 'is_featured': True, 'comment': 'Finally found a place that makes authentic chin chin just like my mom! Amazing quality and taste.'},
+                    {'user_id': testuser.id, 'product_id': 5, 'rating': 5, 'reviewer_name': 'Adanna Obi', 'is_featured': True, 'comment': 'The small chops are perfect for gatherings. Fresh, tasty, and the presentation is lovely!'},
+                    {'user_id': testuser.id, 'product_id': 6, 'rating': 5, 'reviewer_name': 'David Oluwaseun', 'is_featured': True, 'comment': 'Great natural drinks. No artificial flavors, pure taste. Definitely ordering again!'},
                 ]
                 for rev_data in review_data:
                     review = Review(**rev_data)
                     db.session.add(review)
                 db.session.commit()
                 print(f"[+] Sample reviews: {len(review_data)}")
+
+        # Seed default delivery zones if missing
+        if DeliveryZone.query.first() is None:
+            default_zones = [
+                {'name': 'Zone A - Central Lagos', 'areas': 'Victoria Island, Ikoyi, Lekki Phase 1, Lagos Island, Oniru', 'delivery_fee': 500, 'min_order_amount': 2000, 'estimated_time': '20-30 mins'},
+                {'name': 'Zone B - Lagos Mainland', 'areas': 'Surulere, Yaba, Ikeja, Maryland, Ogba, Gbagada, Anthony', 'delivery_fee': 800, 'min_order_amount': 3000, 'estimated_time': '30-45 mins'},
+                {'name': 'Zone C - Greater Lekki', 'areas': 'Lekki Phase 2, Ajah, Sangotedo, VGC, Chevron, Ikota', 'delivery_fee': 1000, 'min_order_amount': 3500, 'estimated_time': '40-60 mins'},
+                {'name': 'Zone D - Extended Areas', 'areas': 'Festac, Apapa, Ikorodu, Berger, Ojodu, Magodo, Omole', 'delivery_fee': 1500, 'min_order_amount': 5000, 'estimated_time': '45-75 mins'},
+                {'name': 'Free Pickup Zone', 'areas': "D'Tee & Gee Main Office, Pickup Point", 'delivery_fee': 0, 'min_order_amount': 0, 'estimated_time': '15-20 mins'},
+            ]
+            for zone_data in default_zones:
+                db.session.add(DeliveryZone(**zone_data))
+            db.session.commit()
+
+        # Seed default promo codes if missing
+        if PromoCode.query.first() is None:
+            default_promos = [
+                {'code': 'WELCOME10', 'discount_type': 'percent', 'discount_value': 10, 'min_order_amount': 1000, 'max_uses': 100, 'expires_at': datetime.utcnow() + timedelta(days=365)},
+                {'code': 'SAVE500', 'discount_type': 'fixed', 'discount_value': 500, 'min_order_amount': 3000, 'max_uses': 50, 'expires_at': datetime.utcnow() + timedelta(days=90)},
+            ]
+            for promo_data in default_promos:
+                db.session.add(PromoCode(**promo_data))
+            db.session.commit()
 
         print("[+] Database ready!")
         print("[+] Admin login: username=admin, password=admin123")
@@ -377,7 +425,7 @@ def ensure_db_ready():
     Skip for diagnostic and non-DB endpoints to avoid unnecessary delays."""
     from flask import request as req
     # Skip seeding for endpoints that don't need the database
-    skip_paths = ['/api/db-check', '/api/csrf-token', '/api/health']
+    skip_paths = ['/api/db-check', '/api/csrf-token', '/api/health', '/api/ping']
     if req.path in skip_paths:
         return
     _seed_database()

@@ -184,7 +184,10 @@ def get_admin_products():
         query = query.filter(Product.name.ilike(f'%{search}%'))
 
     if category:
-        query = query.filter(Product.category == category)
+        if str(category).isdigit():
+            query = query.filter(Product.category_id == int(category))
+        else:
+            query = query.filter(Product.category.has(Category.name == category))
 
     if stock_status == 'low' and hasattr(Product, 'stock_quantity'):
         query = query.filter(
@@ -431,8 +434,36 @@ def admin_update_order_status(order_id):
     if new_status not in valid_statuses:
         return jsonify({'error': 'Invalid status'}), 400
 
+    old_status = order.status
     order.status = new_status
+
+    # Restore stock when cancelling an active order
+    if old_status != 'cancelled' and new_status == 'cancelled':
+        for item in order.order_items:
+            if item.product and item.product.stock_quantity is not None:
+                item.product.stock_quantity += item.quantity
+
     db.session.commit()
+
+    if old_status != new_status:
+        try:
+            from threading import Thread
+            from src.utils.email import send_order_status_update, snapshot_order_for_email
+            user_email = None
+            user_name = None
+            if order.user_id:
+                user = User.query.get(order.user_id)
+                if user:
+                    user_email = user.email
+                    user_name = user.name
+            elif order.guest_email:
+                user_email = order.guest_email
+                user_name = order.guest_name
+            if user_email:
+                snapshot = snapshot_order_for_email(order)
+                Thread(target=send_order_status_update, args=(snapshot, user_email, user_name)).start()
+        except Exception as e:
+            print(f"Status update email error: {e}")
 
     return jsonify(order.to_dict())
 
@@ -607,11 +638,26 @@ def create_promo():
         except ValueError:
             return jsonify({'error': 'Invalid date format'}), 400
 
+    raw_type = (data.get('discount_type') or 'percent').strip().lower()
+    if raw_type in ('percent', 'percentage'):
+        discount_type = 'percent'
+    elif raw_type == 'fixed':
+        discount_type = 'fixed'
+    else:
+        return jsonify({'error': 'discount_type must be "percent" or "fixed"'}), 400
+
+    try:
+        discount_value = float(data.get('discount_value', 10))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Invalid discount_value'}), 400
+    if discount_value <= 0:
+        return jsonify({'error': 'discount_value must be greater than 0'}), 400
+
     promo = PromoCode(
-        code=data['code'].upper(),
-        discount_type=data.get('discount_type', 'percentage'),
-        discount_value=data.get('discount_value', 10),
-        min_order_amount=data.get('min_order_amount', 0),
+        code=data['code'].strip().upper(),
+        discount_type=discount_type,
+        discount_value=discount_value,
+        min_order_amount=data.get('min_order_amount', 0) or 0,
         max_uses=data.get('max_uses'),
         expires_at=expires_at,
         is_active=data.get('is_active', True)

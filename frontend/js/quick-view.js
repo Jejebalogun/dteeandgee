@@ -212,12 +212,12 @@ const QuickView = {
      * Generate images gallery HTML
      */
     generateImagesGallery: function(product) {
-        const mainImage = product.image_url || 'images/placeholder.jpg';
+        const mainImage = product.image_url || '/images/product-placeholder.svg';
         const additionalImages = product.additional_images || [];
 
         let html = `
             <div class="quick-view-main-image">
-                <img id="quick-view-main-img" src="${mainImage}" alt="${this.escapeHtml(product.name)}">
+                <img id="quick-view-main-img" src="${mainImage}" alt="${this.escapeHtml(product.name)}" onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
             </div>
         `;
 

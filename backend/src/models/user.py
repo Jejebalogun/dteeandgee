@@ -30,6 +30,11 @@ class User(db.Model):
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
 
+    @property
+    def name(self):
+        full_name = f"{self.first_name or ''} {self.last_name or ''}".strip()
+        return full_name or self.username
+
     def __repr__(self):
         return f'<User {self.username}>'
 
@@ -213,6 +218,12 @@ class OrderItem(db.Model):
             'order_id': self.order_id,
             'product_id': self.product_id,
             'product_name': self.product.name if self.product else None,
+            'product': {
+                'id': self.product.id,
+                'name': self.product.name,
+                'image_url': self.product.image_url,
+                'price': float(self.product.price),
+            } if self.product else None,
             'quantity': self.quantity,
             'unit_price': float(self.unit_price),
             'total_price': float(self.total_price)
@@ -329,6 +340,7 @@ class PromoCode(db.Model):
 
     def is_valid(self, order_amount=0):
         """Check if promo code is valid for given order amount"""
+        order_amount = float(order_amount or 0)
         if not self.is_active:
             return False, 'Promo code is not active'
 
@@ -345,7 +357,8 @@ class PromoCode(db.Model):
 
     def calculate_discount(self, order_amount):
         """Calculate discount amount"""
-        if self.discount_type == 'percent':
+        order_amount = float(order_amount or 0)
+        if self.discount_type in ('percent', 'percentage'):
             return order_amount * (float(self.discount_value) / 100)
         else:  # fixed
             return min(float(self.discount_value), order_amount)
@@ -390,6 +403,23 @@ class DeliveryZone(db.Model):
             'delivery_fee': float(self.delivery_fee),
             'min_order_amount': float(self.min_order_amount),
             'estimated_time': self.estimated_time,
+            'is_active': self.is_active,
+            'created_at': self.created_at.isoformat() if self.created_at else None
+        }
+
+
+class NewsletterSubscriber(db.Model):
+    __tablename__ = 'newsletter_subscribers'
+
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(120), unique=True, nullable=False)
+    is_active = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'email': self.email,
             'is_active': self.is_active,
             'created_at': self.created_at.isoformat() if self.created_at else None
         }

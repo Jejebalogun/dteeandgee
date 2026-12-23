@@ -16,7 +16,7 @@
     
     <!-- Stylesheets -->
     <link rel="stylesheet" href="css/main.css?v=11">
-    <link rel="stylesheet" href="css/responsive.css?v=11">
+    <link rel="stylesheet" href="css/responsive.css?v=12">
     <link rel="stylesheet" href="css/animations.css?v=11">
     
     <!-- Favicon -->
@@ -119,6 +119,22 @@
             </div>
         </div>
     </nav>
+
+    <!-- Mobile Navigation Drawer -->
+    <div class="mobile-menu-overlay" id="mobile-menu-overlay"></div>
+    <div class="mobile-menu" id="mobile-menu">
+        <div class="nav-brand">
+            <img src="images/Logo.jpg" alt="D'Tee & Gee Kitchen" class="nav-logo">
+            <span class="nav-brand-text">D'Tee & Gee</span>
+        </div>
+        <ul class="mobile-nav-links">
+            <li><a href="#home" class="nav-link active">Home</a></li>
+            <li><a href="#menu" class="nav-link">Menu</a></li>
+            <li><a href="#about" class="nav-link">About</a></li>
+            <li><a href="#faq" class="nav-link">FAQ</a></li>
+            <li><a href="#contact" class="nav-link">Contact</a></li>
+        </ul>
+    </div>
 
     <!-- Main Content -->
     <main class="main-content">
@@ -344,7 +360,7 @@
                         </div>
                     </div>
                     <div class="about-image">
-                        <img src="images/about-chef.jpg" alt="Our Chef" class="chef-image">
+                        <img src="images/about-chef.jpg" alt="Our Chef" class="chef-image" onerror="this.onerror=null; this.src='images/Logo.jpg';">
                     </div>
                 </div>
             </div>
@@ -484,16 +500,19 @@
                     
                     <form class="contact-form" id="contact-form">
                         <div class="form-group">
-                            <input type="text" id="contact-name" placeholder="Your Name" required>
+                            <input type="text" id="contact-name" name="name" placeholder="Your Name" required>
                         </div>
                         <div class="form-group">
-                            <input type="email" id="contact-email" placeholder="Your Email" required>
+                            <input type="email" id="contact-email" name="email" placeholder="Your Email" required>
                         </div>
                         <div class="form-group">
-                            <input type="tel" id="contact-phone" placeholder="Your Phone">
+                            <input type="tel" id="contact-phone" name="phone" placeholder="Your Phone">
                         </div>
                         <div class="form-group">
-                            <textarea id="contact-message" placeholder="Your Message" rows="5" required></textarea>
+                            <input type="text" id="contact-subject" name="subject" placeholder="Subject (optional)">
+                        </div>
+                        <div class="form-group">
+                            <textarea id="contact-message" name="message" placeholder="Your Message" rows="5" required></textarea>
                         </div>
                         <button type="submit" class="btn btn-primary">
                             Send Message
@@ -521,7 +540,7 @@
                         <a href="#" aria-label="Facebook"><i class="fab fa-facebook"></i>
                         <img src="icons/facebook_1400843.png" class="social-icon"></a>
                         <a href="#" aria-label="Instagram"><i class="fab fa-instagram"></i>
-                        <img src="icons/instagram_1400845.png" class="social-icon"></a></a>
+                        <img src="icons/instagram_1400845.png" class="social-icon"></a>
                         <a href="#" aria-label="WhatsApp"><i class="fab fa-whatsapp"></i>
                         <img src="icons/whatsapp_1400855.png" class="social-icon"></a>
                          <a href="#" aria-label="gmail"><i class="fab fa-gmail"></i>
@@ -556,7 +575,7 @@
                     <h4>Newsletter</h4>
                     <p>Subscribe to get updates on new products and offers</p>
                     <form class="newsletter-form" id="newsletter-form">
-                        <input type="email" placeholder="Your email address" required>
+                        <input type="email" name="email" placeholder="Your email address" required>
                         <button type="submit">
                             <i class="fas fa-arrow-right"></i>
                         </button>
@@ -567,8 +586,8 @@
             <div class="footer-bottom">
                 <p>&copy; 2025 D'Tee & Gee Kitchen. All rights reserved.</p>
                 <div class="footer-bottom-links">
-                    <a href="#">Privacy Policy</a>
-                    <a href="#">Terms of Service</a>
+                    <a href="privacy-policy.html">Privacy Policy</a>
+                    <a href="terms-of-service.html">Terms of Service</a>
                 </div>
             </div>
         </div>
@@ -748,6 +767,13 @@
                             </div>
                         </div>
                         <div class="form-group">
+                            <label for="checkout-delivery-zone">Delivery Area / Zone</label>
+                            <select id="checkout-delivery-zone">
+                                <option value="">Standard / Select Delivery Zone</option>
+                            </select>
+                            <small class="form-hint" id="checkout-zone-info"></small>
+                        </div>
+                        <div class="form-group">
                             <label for="checkout-notes">Delivery Notes (Optional)</label>
                             <textarea id="checkout-notes" placeholder="Any special instructions for delivery..." rows="2"></textarea>
                         </div>
@@ -780,13 +806,13 @@
                         <div class="payment-method-section">
                             <h4><i class="fas fa-credit-card"></i> Payment Method</h4>
                             <div class="payment-methods" id="payment-methods">
-                                <label class="payment-method-option selected" data-method="paystack">
-                                    <input type="radio" name="payment_method" value="paystack" checked>
+                                <label class="payment-method-option selected" data-method="monnify">
+                                    <input type="radio" name="payment_method" value="monnify" checked>
                                     <div class="payment-method-content">
                                         <i class="fas fa-credit-card"></i>
                                         <div class="payment-method-info">
                                             <span class="payment-method-name">Pay with Card/Bank</span>
-                                            <span class="payment-method-desc">Pay securely with Paystack (Card, Bank, USSD)</span>
+                                            <span class="payment-method-desc">Pay securely with Monnify (Card, Bank, USSD)</span>
                                         </div>
                                         <span class="payment-check"><i class="fas fa-check-circle"></i></span>
                                     </div>
@@ -992,12 +1018,12 @@
                             <div class="form-group">
                                 <label for="profile-new-password">New Password</label>
                                 <div class="password-input-wrapper">
-                                    <input type="password" id="profile-new-password" placeholder="Enter new password" minlength="6">
+                                    <input type="password" id="profile-new-password" placeholder="Enter new password" minlength="8">
                                     <button type="button" class="password-toggle" aria-label="Toggle password visibility">
                                         <i class="fas fa-eye"></i>
                                     </button>
                                 </div>
-                                <small class="form-hint">Password must be at least 6 characters</small>
+                                <small class="form-hint">Min 8 chars with uppercase, lowercase, number, and special character</small>
                             </div>
                             <div class="form-group">
                                 <label for="profile-confirm-password">Confirm New Password</label>
@@ -1033,7 +1059,7 @@
                 <form class="auth-form" id="reset-password-form">
                     <p class="auth-form-desc">Enter your new password below.</p>
                     <div class="form-group">
-                        <input type="password" id="reset-new-password" placeholder="New Password" minlength="6" required>
+                        <input type="password" id="reset-new-password" placeholder="New Password (min 8 chars, upper/lower/number/special)" minlength="8" required>
                     </div>
                     <div class="form-group">
                         <input type="password" id="reset-confirm-password" placeholder="Confirm New Password" required>
@@ -1052,17 +1078,17 @@
         </div>
     </div>
 
-    <!-- Paystack SDK -->
-    <script src="https://js.paystack.co/v1/inline.js"></script>
+    <!-- Monnify SDK -->
+    <script src="https://sdk.monnify.com/plugin/monnify.js"></script>
 
     <!-- Scripts -->
     <script src="js/utils.js?v=12"></script>
     <script src="js/api.js?v=12"></script>
     <script src="js/auth.js?v=11"></script>
-    <script src="js/cart.js?v=11"></script>
+    <script src="js/cart.js?v=12"></script>
     <script src="js/toast.js?v=11"></script>
-    <script src="js/wishlist.js?v=11"></script>
-    <script src="js/app.js?v=11"></script>
+    <script src="js/wishlist.js?v=12"></script>
+    <script src="js/app.js?v=12"></script>
 </body>
 </html>
 

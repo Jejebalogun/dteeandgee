@@ -181,8 +181,8 @@ def initialize_payment():
     if not order:
         return jsonify({'error': 'Order not found'}), 404
 
-    # SECURITY: Verify order belongs to current user (if logged in)
-    if user_id and order.user_id and order.user_id != user_id:
+    # SECURITY: Verify order belongs to current user (if not a guest order)
+    if order.user_id is not None and order.user_id != user_id:
         return jsonify({'error': 'Unauthorized'}), 403
 
     # SECURITY: Prevent double-payment

@@ -14,6 +14,8 @@ class CartManager {
     this.appliedPromo = null;
     this.selectedPaymentMethod = 'monnify';
     this.monnifyConfig = null;
+    this.deliveryZones = [];
+    this.selectedDeliveryZone = null;
     // Debounce timers: itemId → { timer, pendingQty }
     this._quantityDebounce = {};
     // Guard: prevent attaching cart item listeners more than once
@@ -327,9 +329,10 @@ class CartManager {
     // Render cart items
     cartItemsContainer.innerHTML = this.cartItems.map(item => `
       <div class="cart-item" data-item-id="${item.id}">
-        <img src="${item.product.image_url || '/images/placeholder.jpg'}" 
+        <img src="${item.product.image_url || '/images/product-placeholder.svg'}"
              alt="${Utils.sanitizeHtml(item.product.name)}" 
-             class="cart-item-image">
+             class="cart-item-image"
+             onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
         <div class="cart-item-details">
           <div class="cart-item-name">${Utils.sanitizeHtml(item.product.name)}</div>
           <div class="cart-item-price">${Utils.formatCurrency(item.product.price)}</div>
@@ -783,6 +786,9 @@ class CartManager {
       // Pre-fill user data if available
       this.prefillCheckoutForm();
 
+      // Load delivery zones for checkout
+      this.loadCheckoutDeliveryZones();
+
       // Show/hide guest checkout fields
       this.updateGuestCheckoutFields();
 
@@ -885,8 +891,62 @@ class CartManager {
       continueAfterBtn.setAttribute('data-listener-added', 'true');
     }
 
+    // Delivery zone selection
+    const zoneSelect = Utils.getElementById('checkout-delivery-zone');
+    if (zoneSelect && !zoneSelect.hasAttribute('data-listener-added')) {
+      zoneSelect.addEventListener('change', () => {
+        const zoneId = parseInt(zoneSelect.value);
+        this.selectedDeliveryZone = this.deliveryZones.find(z => z.id === zoneId) || null;
+        this.updateCheckoutZoneHint();
+      });
+      zoneSelect.setAttribute('data-listener-added', 'true');
+    }
+
     // Payment method selection
     this.initPaymentMethodListeners();
+  }
+
+  /**
+   * Load delivery zones for checkout select
+   */
+  async loadCheckoutDeliveryZones() {
+    const zoneSelect = Utils.getElementById('checkout-delivery-zone');
+    if (!zoneSelect) return;
+
+    try {
+      const response = await window.API.getDeliveryZones();
+      this.deliveryZones = response.zones || [];
+      const currentVal = zoneSelect.value;
+
+      zoneSelect.innerHTML = '<option value="">Standard / Select Delivery Zone</option>' +
+        this.deliveryZones.map(zone => {
+          const feeLabel = zone.delivery_fee === 0 ? 'FREE' : Utils.formatCurrency(zone.delivery_fee);
+          return `<option value="${zone.id}">${Utils.sanitizeHtml(zone.name)} (${feeLabel} · ${Utils.sanitizeHtml(zone.estimated_time || '')})</option>`;
+        }).join('');
+
+      if (currentVal) {
+        zoneSelect.value = currentVal;
+        this.selectedDeliveryZone = this.deliveryZones.find(z => z.id === parseInt(currentVal)) || null;
+      }
+      this.updateCheckoutZoneHint();
+    } catch (error) {
+      console.warn('Could not load delivery zones:', error);
+    }
+  }
+
+  /**
+   * Update delivery zone hint text under selector
+   */
+  updateCheckoutZoneHint() {
+    const hint = Utils.getElementById('checkout-zone-info');
+    if (!hint) return;
+    if (!this.selectedDeliveryZone) {
+      hint.textContent = '';
+      return;
+    }
+    const z = this.selectedDeliveryZone;
+    const minText = z.min_order_amount > 0 ? ` · Min order: ${Utils.formatCurrency(z.min_order_amount)}` : '';
+    hint.textContent = `Areas: ${z.areas} (${z.estimated_time || '30-45 mins'}${minText})`;
   }
 
   /**
@@ -1040,12 +1100,23 @@ class CartManager {
       }
     }
 
+    // Check zone minimum order if a delivery zone is selected
+    if (this.selectedDeliveryZone && this.cartTotal < this.selectedDeliveryZone.min_order_amount) {
+      this.showToast(
+        `Minimum order for ${this.selectedDeliveryZone.name} is ${Utils.formatCurrency(this.selectedDeliveryZone.min_order_amount)}`,
+        'error'
+      );
+      return;
+    }
+
     // Store delivery info
     this.checkoutData = {
       delivery_address: address,
       phone_number: phone,
       alt_phone: Utils.getElementById('checkout-alt-phone')?.value.trim() || '',
       notes: Utils.getElementById('checkout-notes')?.value.trim() || '',
+      delivery_zone_id: this.selectedDeliveryZone ? this.selectedDeliveryZone.id : null,
+      delivery_fee: this.selectedDeliveryZone ? this.selectedDeliveryZone.delivery_fee : 0,
       guest_name: guestName,
       guest_email: guestEmail
     };
@@ -1063,10 +1134,11 @@ class CartManager {
     if (itemsContainer) {
       itemsContainer.innerHTML = this.cartItems.map(item => `
         <div class="checkout-item">
-          <img src="${item.product.image_url || '/images/placeholder.jpg'}"
-               alt="${item.product.name}" class="checkout-item-image">
+          <img src="${item.product.image_url || '/images/product-placeholder.svg'}"
+               alt="${Utils.sanitizeHtml(item.product.name)}" class="checkout-item-image"
+               onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
           <div class="checkout-item-details">
-            <div class="checkout-item-name">${item.product.name}</div>
+            <div class="checkout-item-name">${Utils.sanitizeHtml(item.product.name)}</div>
             <div class="checkout-item-qty">Qty: ${item.quantity}</div>
           </div>
           <div class="checkout-item-price">${Utils.formatCurrency(item.subtotal)}</div>
@@ -1100,6 +1172,8 @@ class CartManager {
     const totalsContainer = Utils.getElementById('checkout-totals');
     if (totalsContainer) {
       const discountedTotal = this.getDiscountedTotal();
+      const deliveryFee = this.checkoutData?.delivery_fee || 0;
+      const grandTotal = discountedTotal + deliveryFee;
       totalsContainer.innerHTML = `
         <div class="totals-row">
           <span>Subtotal:</span>
@@ -1113,11 +1187,11 @@ class CartManager {
         ` : ''}
         <div class="totals-row delivery">
           <span>Delivery Fee:</span>
-          <span class="free-delivery">FREE</span>
+          <span class="${deliveryFee === 0 ? 'free-delivery' : ''}">${deliveryFee === 0 ? 'FREE' : Utils.formatCurrency(deliveryFee)}</span>
         </div>
         <div class="totals-row total">
           <span>Total:</span>
-          <span>${Utils.formatCurrency(discountedTotal)}</span>
+          <span>${Utils.formatCurrency(grandTotal)}</span>
         </div>
       `;
     }
@@ -1143,7 +1217,9 @@ class CartManager {
         delivery_address: this.checkoutData.delivery_address,
         phone_number: this.checkoutData.phone_number,
         notes: this.checkoutData.notes || '',
-        payment_method: this.selectedPaymentMethod
+        payment_method: this.selectedPaymentMethod,
+        ...(this.checkoutData.delivery_zone_id && { delivery_zone_id: this.checkoutData.delivery_zone_id }),
+        ...(this.appliedPromo?.code && { promo_code: this.appliedPromo.code })
       };
 
       // Add alt phone to notes if provided
@@ -1212,7 +1288,11 @@ class CartManager {
         this.monnifyConfig = config;
       }
 
-      const amount = this.getDiscountedTotal();
+      const amount = order.total_amount ?? (this.getDiscountedTotal() + (this.checkoutData?.delivery_fee || 0));
+
+      if (typeof MonnifySDK === 'undefined') {
+        throw new Error('Monnify payment SDK failed to load. Please check your internet connection or use Bank Transfer / Cash on Delivery.');
+      }
 
       // Initialize Monnify SDK
       MonnifySDK.initialize({

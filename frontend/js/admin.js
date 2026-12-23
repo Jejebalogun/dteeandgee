@@ -22,7 +22,58 @@ class AdminDashboard {
         this.initZoneEventListeners();
 
         // Load initial data
+        this.loadProductCategories();
         this.loadDashboard();
+    }
+
+    /**
+     * Unified API helper with session cookies and CSRF token
+     */
+    async fetchAPI(endpoint, method = 'GET', data = null) {
+        const url = endpoint.startsWith('/api') ? endpoint : `/api${endpoint}`;
+        const headers = {};
+        if (data !== null) {
+            headers['Content-Type'] = 'application/json';
+        }
+        if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method.toUpperCase())) {
+            const csrfToken = window.API?.getCSRFToken?.() || '';
+            if (csrfToken) {
+                headers['X-CSRFToken'] = csrfToken;
+            }
+        }
+
+        const options = {
+            method,
+            headers,
+            credentials: 'include'
+        };
+        if (data !== null) {
+            options.body = JSON.stringify(data);
+        }
+
+        const response = await fetch(url, options);
+        const contentType = response.headers.get('content-type') || '';
+        const body = contentType.includes('application/json')
+            ? await response.json()
+            : { error: await response.text() };
+
+        if (!response.ok) {
+            throw new Error(body.error || body.message || `HTTP error ${response.status}`);
+        }
+        return body;
+    }
+
+    async loadProductCategories() {
+        try {
+            const data = await this.fetchAPI('/categories');
+            const filterSelect = document.getElementById('products-category-filter');
+            if (filterSelect) {
+                filterSelect.innerHTML = '<option value="">All Categories</option>' +
+                    (data.categories || []).map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+            }
+        } catch (e) {
+            console.warn('Failed to load category filter:', e);
+        }
     }
 
     async checkAdminAccess() {
@@ -205,7 +256,7 @@ class AdminDashboard {
         container.innerHTML = products.map((product, index) => `
             <div class="top-product-item">
                 <span class="rank">${index + 1}</span>
-                <img src="${product.image_url || '/images/placeholder.jpg'}" alt="${product.name}">
+                <img src="${product.image_url || '/images/product-placeholder.svg'}" alt="${product.name}" onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
                 <div class="product-info">
                     <span class="name">${product.name}</span>
                     <span class="sold">${product.total_sold} sold</span>
@@ -238,12 +289,12 @@ class AdminDashboard {
 
             container.innerHTML = allAlerts.slice(0, 5).map(item => `
                 <div class="alert-item ${item.stock_quantity === 0 ? 'out-of-stock' : 'low-stock'}">
-                    <img src="${item.image_url || '/images/placeholder.jpg'}" alt="${item.name}">
+                    <img src="${item.image_url || '/images/product-placeholder.svg'}" alt="${item.name}" onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
                     <div class="alert-info">
                         <span class="name">${item.name}</span>
                         <span class="stock">${item.stock_quantity === 0 ? 'Out of stock' : `${item.stock_quantity} left`}</span>
                     </div>
-                    <button class="btn btn-sm btn-outline" onclick="admin.showStockModal(${item.id}, '${item.name}', ${item.stock_quantity})">
+                    <button class="btn btn-sm btn-outline" onclick="admin.showStockModal(${item.id}, ${JSON.stringify(item.name).replace(/"/g, '&quot;')}, ${item.stock_quantity})">
                         Update
                     </button>
                 </div>
@@ -261,13 +312,17 @@ class AdminDashboard {
             const status = document.getElementById('orders-status-filter')?.value || '';
             const dateFrom = document.getElementById('orders-date-from')?.value || '';
             const dateTo = document.getElementById('orders-date-to')?.value || '';
+            const search = this.currentSection === 'orders'
+                ? (document.getElementById('global-search')?.value.trim() || '')
+                : '';
 
             const params = new URLSearchParams({
                 page,
                 per_page: 20,
                 ...(status && { status }),
                 ...(dateFrom && { date_from: dateFrom }),
-                ...(dateTo && { date_to: dateTo })
+                ...(dateTo && { date_to: dateTo }),
+                ...(search && { search })
             });
 
             const response = await fetch(`/api/admin/orders?${params}`, {
@@ -372,9 +427,9 @@ class AdminDashboard {
                         <div class="items-list">
                             ${order.items.map(item => `
                                 <div class="item-row">
-                                    <img src="${item.product?.image_url || '/images/placeholder.jpg'}" alt="${item.product?.name}">
+                                    <img src="${item.product?.image_url || '/images/product-placeholder.svg'}" alt="${item.product?.name || item.product_name || 'Product'}" onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
                                     <div class="item-info">
-                                        <span class="item-name">${item.product?.name || 'Product'}</span>
+                                        <span class="item-name">${item.product?.name || item.product_name || 'Product'}</span>
                                         <span class="item-qty">x${item.quantity}</span>
                                     </div>
                                     <span class="item-price">${this.formatCurrency(item.total_price)}</span>
@@ -408,44 +463,24 @@ class AdminDashboard {
 
     async updateOrderStatus(orderId, status) {
         try {
-            const response = await fetch(`/api/admin/orders/${orderId}/status`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ status })
-            });
-
-            if (response.ok) {
-                this.showToast('Order status updated', 'success');
-                this.loadOrders(this.currentPage.orders);
-            } else {
-                throw new Error('Failed to update status');
-            }
+            await this.fetchAPI(`/admin/orders/${orderId}/status`, 'PUT', { status });
+            this.showToast('Order status updated', 'success');
+            this.loadOrders(this.currentPage.orders);
         } catch (error) {
             console.error('Failed to update order status:', error);
-            this.showToast('Failed to update order status', 'error');
+            this.showToast(error.message || 'Failed to update order status', 'error');
         }
     }
 
     async updatePaymentStatus(orderId, status) {
         try {
-            const response = await fetch(`/api/admin/orders/${orderId}/payment`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ payment_status: status })
-            });
-
-            if (response.ok) {
-                this.showToast('Payment status updated', 'success');
-                this.closeModal('order-detail-modal');
-                this.loadOrders(this.currentPage.orders);
-            } else {
-                throw new Error('Failed to update payment');
-            }
+            await this.fetchAPI(`/admin/orders/${orderId}/payment`, 'PUT', { payment_status: status });
+            this.showToast('Payment status updated', 'success');
+            this.closeModal('order-detail-modal');
+            this.loadOrders(this.currentPage.orders);
         } catch (error) {
             console.error('Failed to update payment status:', error);
-            this.showToast('Failed to update payment status', 'error');
+            this.showToast(error.message || 'Failed to update payment status', 'error');
         }
     }
 
@@ -489,7 +524,7 @@ class AdminDashboard {
 
         container.innerHTML = products.map(product => `
             <div class="admin-product-card ${!product.is_available ? 'unavailable' : ''}">
-                <img src="${product.image_url || '/images/placeholder.jpg'}" alt="${product.name}">
+                <img src="${product.image_url || '/images/product-placeholder.svg'}" alt="${product.name}" onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
                 <div class="product-info">
                     <h3>${product.name}</h3>
                     <p class="category">${product.category_name || 'Uncategorized'}</p>
@@ -504,7 +539,7 @@ class AdminDashboard {
                     <button class="btn btn-sm btn-outline" onclick="admin.editProduct(${product.id})">
                         <i class="fas fa-edit"></i>
                     </button>
-                    <button class="btn btn-sm btn-outline" onclick="admin.showStockModal(${product.id}, '${product.name}', ${product.stock_quantity})">
+                    <button class="btn btn-sm btn-outline" onclick="admin.showStockModal(${product.id}, ${JSON.stringify(product.name).replace(/"/g, '&quot;')}, ${product.stock_quantity})">
                         <i class="fas fa-boxes"></i>
                     </button>
                     <button class="btn btn-sm btn-outline danger" onclick="admin.deleteProduct(${product.id})">
@@ -595,37 +630,19 @@ class AdminDashboard {
 
     async saveProduct(formData) {
         const productId = document.getElementById('product-id').value;
-        const url = productId
-            ? `/api/admin/products/${productId}`
-            : '/api/admin/products';
+        const endpoint = productId
+            ? `/admin/products/${productId}`
+            : '/admin/products';
         const method = productId ? 'PUT' : 'POST';
 
         try {
-            const response = await fetch(url, {
-                method,
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify(formData)
-            });
-
-            if (response.ok) {
-                this.showToast(`Product ${productId ? 'updated' : 'created'} successfully`, 'success');
-                this.closeModal('product-form-modal');
-                this.loadProducts(this.currentPage.products);
-            } else {
-                // Safely parse error — response might be HTML on a 500 crash
-                let errorMsg = 'Failed to save product';
-                try {
-                    const errData = await response.json();
-                    errorMsg = errData.error || errorMsg;
-                } catch {
-                    errorMsg = `Server error (${response.status}). Check the server logs.`;
-                }
-                throw new Error(errorMsg);
-            }
+            await this.fetchAPI(endpoint, method, formData);
+            this.showToast(`Product ${productId ? 'updated' : 'created'} successfully`, 'success');
+            this.closeModal('product-form-modal');
+            this.loadProducts(this.currentPage.products);
         } catch (error) {
             console.error('Failed to save product:', error);
-            this.showToast(error.message, 'error');
+            this.showToast(error.message || 'Failed to save product', 'error');
         }
     }
 
@@ -732,20 +749,12 @@ class AdminDashboard {
         if (!confirm('Are you sure you want to delete this product?')) return;
 
         try {
-            const response = await fetch(`/api/admin/products/${productId}`, {
-                method: 'DELETE',
-                credentials: 'include'
-            });
-
-            if (response.ok) {
-                this.showToast('Product deleted successfully', 'success');
-                this.loadProducts(this.currentPage.products);
-            } else {
-                throw new Error('Failed to delete product');
-            }
+            await this.fetchAPI(`/admin/products/${productId}`, 'DELETE');
+            this.showToast('Product deleted successfully', 'success');
+            this.loadProducts(this.currentPage.products);
         } catch (error) {
             console.error('Failed to delete product:', error);
-            this.showToast('Failed to delete product', 'error');
+            this.showToast(error.message || 'Failed to delete product', 'error');
         }
     }
 
@@ -790,7 +799,7 @@ class AdminDashboard {
 
         container.innerHTML = items.map(item => `
             <div class="inventory-item ${type}">
-                <img src="${item.image_url || '/images/placeholder.jpg'}" alt="${item.name}">
+                <img src="${item.image_url || '/images/product-placeholder.svg'}" alt="${item.name}" onerror="this.onerror=null; this.src='/images/product-placeholder.svg';">
                 <div class="item-details">
                     <h3>${item.name}</h3>
                     <p class="category">${item.category}</p>
@@ -798,7 +807,7 @@ class AdminDashboard {
                 <div class="stock-badge ${type}">
                     ${item.stock_quantity === 0 ? 'Out of Stock' : `${item.stock_quantity} left`}
                 </div>
-                <button class="btn btn-primary" onclick="admin.showStockModal(${item.id}, '${item.name}', ${item.stock_quantity})">
+                <button class="btn btn-primary" onclick="admin.showStockModal(${item.id}, ${JSON.stringify(item.name).replace(/"/g, '&quot;')}, ${item.stock_quantity})">
                     Restock
                 </button>
             </div>
@@ -817,31 +826,20 @@ class AdminDashboard {
         const quantity = document.getElementById('stock-quantity').value;
 
         try {
-            const response = await fetch(`/api/admin/products/${productId}/stock`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ stock_quantity: parseInt(quantity) })
-            });
+            await this.fetchAPI(`/admin/products/${productId}/stock`, 'PUT', { stock_quantity: parseInt(quantity) });
+            this.showToast('Stock updated successfully', 'success');
+            this.closeModal('stock-modal');
 
-            if (response.ok) {
-                this.showToast('Stock updated successfully', 'success');
-                this.closeModal('stock-modal');
-
-                // Refresh relevant sections
-                if (this.currentSection === 'inventory') {
-                    this.loadInventory();
-                } else if (this.currentSection === 'products') {
-                    this.loadProducts(this.currentPage.products);
-                } else {
-                    this.loadDashboard();
-                }
+            if (this.currentSection === 'inventory') {
+                this.loadInventory();
+            } else if (this.currentSection === 'products') {
+                this.loadProducts(this.currentPage.products);
             } else {
-                throw new Error('Failed to update stock');
+                this.loadDashboard();
             }
         } catch (error) {
             console.error('Failed to update stock:', error);
-            this.showToast('Failed to update stock', 'error');
+            this.showToast(error.message || 'Failed to update stock', 'error');
         }
     }
 
@@ -909,6 +907,48 @@ class AdminDashboard {
         return (first + last).toUpperCase();
     }
 
+    async viewUserOrders(userId) {
+        try {
+            const user = await this.fetchAPI(`/admin/users/${userId}`);
+            const content = document.getElementById('order-detail-content');
+            if (!content) return;
+
+            const fullName = `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.username;
+            const orders = user.recent_orders || [];
+            content.innerHTML = `
+                <div class="user-orders-summary">
+                    <h3>${fullName} (@${user.username})</h3>
+                    <p>${user.email} · ${user.phone || 'No phone'}</p>
+                    <p><strong>Total Orders:</strong> ${user.order_count} · <strong>Total Spent:</strong> ${this.formatCurrency(user.total_spent)}</p>
+                    <hr style="margin: 12px 0;">
+                    <h4>Recent Orders</h4>
+                    ${orders.length === 0 ? '<p class="empty-message">No orders placed yet.</p>' : `
+                        <table class="data-table">
+                            <thead>
+                                <tr><th>Order #</th><th>Total</th><th>Status</th><th>Date</th><th></th></tr>
+                            </thead>
+                            <tbody>
+                                ${orders.map(o => `
+                                    <tr>
+                                        <td><strong>#${o.order_number}</strong></td>
+                                        <td>${this.formatCurrency(o.total_amount)}</td>
+                                        <td><span class="order-status ${o.status}">${o.status}</span></td>
+                                        <td>${this.formatDate(o.created_at)}</td>
+                                        <td><button class="btn btn-sm btn-outline" onclick="admin.showOrderDetail(${o.id})">View</button></td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    `}
+                </div>
+            `;
+            this.openModal('order-detail-modal');
+        } catch (error) {
+            console.error('Failed to load user orders:', error);
+            this.showToast(error.message || 'Failed to load customer orders', 'error');
+        }
+    }
+
     // ==================== Promos ====================
 
     async loadPromos() {
@@ -945,7 +985,7 @@ class AdminDashboard {
                 </div>
                 <div class="promo-details">
                     <p class="discount">
-                        ${promo.discount_type === 'percentage'
+                        ${(promo.discount_type === 'percent' || promo.discount_type === 'percentage')
                             ? `${promo.discount_value}% off`
                             : `${this.formatCurrency(promo.discount_value)} off`}
                     </p>
@@ -975,7 +1015,8 @@ class AdminDashboard {
             document.getElementById('promo-id').value = promo.id;
             document.getElementById('promo-code').value = promo.code;
             document.getElementById('promo-code').disabled = true;
-            document.getElementById('promo-type').value = promo.discount_type;
+            document.getElementById('promo-type').value =
+                (promo.discount_type === 'percentage' || promo.discount_type === 'percent') ? 'percent' : 'fixed';
             document.getElementById('promo-value').value = promo.discount_value;
             document.getElementById('promo-min-order').value = promo.min_order_amount;
             document.getElementById('promo-max-uses').value = promo.max_uses || '';
@@ -992,51 +1033,30 @@ class AdminDashboard {
 
     async savePromo(formData) {
         const promoId = document.getElementById('promo-id').value;
-        const url = promoId
-            ? `/api/admin/promos/${promoId}`
-            : '/api/admin/promos';
+        const endpoint = promoId
+            ? `/admin/promos/${promoId}`
+            : '/admin/promos';
         const method = promoId ? 'PUT' : 'POST';
 
         try {
-            const response = await fetch(url, {
-                method,
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify(formData)
-            });
-
-            if (response.ok) {
-                this.showToast(`Promo code ${promoId ? 'updated' : 'created'} successfully`, 'success');
-                this.closeModal('promo-form-modal');
-                this.loadPromos();
-            } else {
-                const error = await response.json();
-                throw new Error(error.error || 'Failed to save promo');
-            }
+            await this.fetchAPI(endpoint, method, formData);
+            this.showToast(`Promo code ${promoId ? 'updated' : 'created'} successfully`, 'success');
+            this.closeModal('promo-form-modal');
+            this.loadPromos();
         } catch (error) {
             console.error('Failed to save promo:', error);
-            this.showToast(error.message, 'error');
+            this.showToast(error.message || 'Failed to save promo', 'error');
         }
     }
 
     async togglePromo(promoId, activate) {
         try {
-            const response = await fetch(`/api/admin/promos/${promoId}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ is_active: activate })
-            });
-
-            if (response.ok) {
-                this.showToast(`Promo ${activate ? 'activated' : 'deactivated'}`, 'success');
-                this.loadPromos();
-            } else {
-                throw new Error('Failed to update promo');
-            }
+            await this.fetchAPI(`/admin/promos/${promoId}`, 'PUT', { is_active: activate });
+            this.showToast(`Promo ${activate ? 'activated' : 'deactivated'}`, 'success');
+            this.loadPromos();
         } catch (error) {
             console.error('Failed to toggle promo:', error);
-            this.showToast('Failed to update promo', 'error');
+            this.showToast(error.message || 'Failed to update promo', 'error');
         }
     }
 
@@ -1044,20 +1064,12 @@ class AdminDashboard {
         if (!confirm('Are you sure you want to delete this promo code?')) return;
 
         try {
-            const response = await fetch(`/api/admin/promos/${promoId}`, {
-                method: 'DELETE',
-                credentials: 'include'
-            });
-
-            if (response.ok) {
-                this.showToast('Promo code deleted', 'success');
-                this.loadPromos();
-            } else {
-                throw new Error('Failed to delete promo');
-            }
+            await this.fetchAPI(`/admin/promos/${promoId}`, 'DELETE');
+            this.showToast('Promo code deleted', 'success');
+            this.loadPromos();
         } catch (error) {
             console.error('Failed to delete promo:', error);
-            this.showToast('Failed to delete promo', 'error');
+            this.showToast(error.message || 'Failed to delete promo', 'error');
         }
     }
 
@@ -1108,7 +1120,6 @@ class AdminDashboard {
                         ${this.renderStars(review.rating)}
                     </div>
                 </div>
-                </div>
                 <p class="product-name">On: ${review.product_name}</p>
                 <p class="review-comment">${review.comment || 'No comment'}</p>
                 <div class="review-footer">
@@ -1134,20 +1145,12 @@ class AdminDashboard {
         if (!confirm('Are you sure you want to delete this review?')) return;
 
         try {
-            const response = await fetch(`/api/admin/reviews/${reviewId}`, {
-                method: 'DELETE',
-                credentials: 'include'
-            });
-
-            if (response.ok) {
-                this.showToast('Review deleted', 'success');
-                this.loadReviews(this.currentPage.reviews);
-            } else {
-                throw new Error('Failed to delete review');
-            }
+            await this.fetchAPI(`/admin/reviews/${reviewId}`, 'DELETE');
+            this.showToast('Review deleted', 'success');
+            this.loadReviews(this.currentPage.reviews);
         } catch (error) {
             console.error('Failed to delete review:', error);
-            this.showToast('Failed to delete review', 'error');
+            this.showToast(error.message || 'Failed to delete review', 'error');
         }
     }
 
@@ -1155,22 +1158,12 @@ class AdminDashboard {
 
     async toggleReviewFeatured(reviewId, isFeatured) {
         try {
-            const response = await fetch(`/api/admin/reviews/${reviewId}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ is_featured: isFeatured })
-            });
-
-            if (response.ok) {
-                this.showToast(`Review ${isFeatured ? 'featured' : 'unfeatured'}`, 'success');
-                this.loadReviews(this.currentPage.reviews);
-            } else {
-                throw new Error('Failed to update review status');
-            }
+            await this.fetchAPI(`/admin/reviews/${reviewId}`, 'PUT', { is_featured: isFeatured });
+            this.showToast(`Review ${isFeatured ? 'featured' : 'unfeatured'}`, 'success');
+            this.loadReviews(this.currentPage.reviews);
         } catch (error) {
             console.error('Failed to toggle review features:', error);
-            this.showToast('Failed to update review', 'error');
+            this.showToast(error.message || 'Failed to update review', 'error');
         }
     }
 
@@ -1198,24 +1191,13 @@ class AdminDashboard {
 
     async saveReview(formData) {
         try {
-            const response = await fetch('/api/admin/reviews', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify(formData)
-            });
-
-            if (response.ok) {
-                this.showToast('Review created successfully', 'success');
-                this.closeModal('review-form-modal');
-                this.loadReviews();
-            } else {
-                const error = await response.json();
-                throw new Error(error.error || 'Failed to save review');
-            }
+            await this.fetchAPI('/admin/reviews', 'POST', formData);
+            this.showToast('Review created successfully', 'success');
+            this.closeModal('review-form-modal');
+            this.loadReviews();
         } catch (error) {
             console.error('Failed to save review:', error);
-            this.showToast(error.message, 'error');
+            this.showToast(error.message || 'Failed to save review', 'error');
         }
     }
 
@@ -1493,6 +1475,7 @@ class AdminDashboard {
 
     async loadAnalytics() {
         try {
+            const days = parseInt(document.getElementById('analytics-period')?.value) || 30;
             const fetchJSON = async (url) => {
                 const res = await fetch(url, { credentials: 'include' });
                 if (!res.ok) throw new Error(`HTTP error ${res.status}`);
@@ -1501,16 +1484,16 @@ class AdminDashboard {
 
             const [overview, salesChart, topProducts, statusBreakdown, paymentMethods, recentOrders] = await Promise.all([
                 fetchJSON('/api/admin/analytics/overview'),
-                fetchJSON('/api/admin/analytics/sales-chart?days=30'),
-                fetchJSON('/api/admin/analytics/top-products?limit=5&days=30'),
+                fetchJSON(`/api/admin/analytics/sales-chart?days=${days}`),
+                fetchJSON(`/api/admin/analytics/top-products?limit=5&days=${days}`),
                 fetchJSON('/api/admin/analytics/order-status'),
-                fetchJSON('/api/admin/analytics/payment-methods?days=30'),
+                fetchJSON(`/api/admin/analytics/payment-methods?days=${days}`),
                 fetchJSON('/api/admin/analytics/recent-orders?limit=10')
             ]);
 
             this.renderAnalyticsOverview(overview);
             this.renderSalesChart(salesChart.chart_data);
-            this.renderTopProducts(topProducts.top_products);
+            this.renderAnalyticsTopProducts(topProducts.top_products);
             this.renderStatusBreakdown(statusBreakdown.status_breakdown);
             this.renderPaymentMethods(paymentMethods.payment_methods);
             this.renderAnalyticsRecentOrders(recentOrders.recent_orders);
@@ -1522,10 +1505,10 @@ class AdminDashboard {
     }
 
     renderAnalyticsOverview(data) {
-        document.getElementById('today-revenue').textContent = this.formatCurrency(data.today.revenue);
-        document.getElementById('today-orders').textContent = data.today.orders;
-        document.getElementById('week-revenue').textContent = this.formatCurrency(data.week.revenue);
-        document.getElementById('month-revenue').textContent = this.formatCurrency(data.month.revenue);
+        document.getElementById('analytics-today-revenue').textContent = this.formatCurrency(data.today.revenue);
+        document.getElementById('analytics-today-orders').textContent = data.today.orders;
+        document.getElementById('analytics-week-revenue').textContent = this.formatCurrency(data.week.revenue);
+        document.getElementById('analytics-month-revenue').textContent = this.formatCurrency(data.month.revenue);
 
         // Growth indicators
         const revenueChange = document.getElementById('revenue-change');
@@ -1541,7 +1524,7 @@ class AdminDashboard {
         document.getElementById('month-avg').textContent = `Avg: ${this.formatCurrency(data.month.avg_daily_revenue)}/day`;
 
         // Total stats
-        const totalRevenueEl = document.getElementById('total-revenue');
+        const totalRevenueEl = document.getElementById('analytics-total-revenue');
         if (totalRevenueEl) totalRevenueEl.textContent = this.formatCurrency(data.total.revenue);
 
         const totalCustomersEl = document.getElementById('total-customers');
@@ -1618,8 +1601,8 @@ class AdminDashboard {
         });
     }
 
-    renderTopProducts(products) {
-        const container = document.getElementById('top-products-list');
+    renderAnalyticsTopProducts(products) {
+        const container = document.getElementById('analytics-top-products-list');
         if (!container) return;
 
         if (!products || products.length === 0) {
@@ -1674,6 +1657,7 @@ class AdminDashboard {
         if (!container) return;
 
         const methodLabels = {
+            monnify: 'Card/Bank (Monnify)',
             paystack: 'Card/Bank (Paystack)',
             bank_transfer: 'Bank Transfer',
             cash_on_delivery: 'Cash on Delivery'
@@ -1884,10 +1868,92 @@ class AdminDashboard {
             });
         }
 
-        // Refresh analytics button
+        // Refresh analytics button & period filter
         const refreshBtn = document.getElementById('refresh-analytics');
         if (refreshBtn) {
             refreshBtn.addEventListener('click', () => this.loadAnalytics());
+        }
+        document.getElementById('analytics-period')?.addEventListener('change', () => this.loadAnalytics());
+
+        // Export orders CSV
+        document.getElementById('export-orders')?.addEventListener('click', () => this.exportOrdersCSV());
+
+        // Global search
+        document.getElementById('global-search')?.addEventListener('input', this.debounce(() => {
+            const q = document.getElementById('global-search')?.value.trim() || '';
+            if (this.currentSection === 'products') {
+                const ps = document.getElementById('products-search');
+                if (ps) ps.value = q;
+                this.loadProducts(1);
+            } else if (this.currentSection === 'users') {
+                const us = document.getElementById('users-search');
+                if (us) us.value = q;
+                this.loadUsers(1);
+            } else {
+                if (this.currentSection !== 'orders') this.switchSection('orders');
+                else this.loadOrders(1);
+            }
+        }, 350));
+
+        // Notification button -> jump to pending orders or inventory alerts
+        document.getElementById('notification-btn')?.addEventListener('click', () => {
+            const pending = parseInt(document.getElementById('pending-orders-badge')?.textContent || '0', 10);
+            const lowStock = parseInt(document.getElementById('low-stock-badge')?.textContent || '0', 10);
+            if (pending > 0) {
+                this.switchSection('orders');
+            } else if (lowStock > 0) {
+                this.switchSection('inventory');
+            } else {
+                this.showToast('No pending alerts right now.', 'info');
+            }
+        });
+    }
+
+    async exportOrdersCSV() {
+        try {
+            const status = document.getElementById('orders-status-filter')?.value || '';
+            const dateFrom = document.getElementById('orders-date-from')?.value || '';
+            const dateTo = document.getElementById('orders-date-to')?.value || '';
+            const params = new URLSearchParams({
+                page: 1,
+                per_page: 500,
+                ...(status && { status }),
+                ...(dateFrom && { date_from: dateFrom }),
+                ...(dateTo && { date_to: dateTo })
+            });
+            const data = await this.fetchAPI(`/admin/orders?${params}`);
+            const orders = data.orders || [];
+            if (!orders.length) {
+                this.showToast('No orders to export', 'info');
+                return;
+            }
+            const escapeCSV = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+            const rows = [
+                ['Order Number', 'Customer', 'Phone', 'Total', 'Payment Method', 'Payment Status', 'Order Status', 'Created At'].join(',')
+            ];
+            for (const o of orders) {
+                rows.push([
+                    escapeCSV(o.order_number),
+                    escapeCSV(o.guest_name || `User #${o.user_id || ''}`),
+                    escapeCSV(o.phone_number),
+                    escapeCSV(o.total_amount),
+                    escapeCSV(o.payment_method),
+                    escapeCSV(o.payment_status),
+                    escapeCSV(o.status),
+                    escapeCSV(o.created_at)
+                ].join(','));
+            }
+            const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `orders-${new Date().toISOString().slice(0, 10)}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            this.showToast(`Exported ${orders.length} order(s)`, 'success');
+        } catch (error) {
+            console.error('Export failed:', error);
+            this.showToast('Failed to export orders', 'error');
         }
     }
 }
